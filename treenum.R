@@ -85,17 +85,36 @@ return(out_multi)
 #' @param sep.chars vector of separator characters to replace with commas, defaults to NULL, which gets converted to space c(" ") if treestring is in tnt format or comma c(",") if it is in newick format
 #' @param replacewith character to replace all instances in sep.char with, defaults to NULL, which gets converted to comma (",") if treestring is in tnt format, space (" ") if it is in newick format
 #' @param v verbosity setting
+#' @param skip numeric value of number of lines to skip at beginning of tree file to be converted
 #' @param ... additional arguments to be passed on to gsub
 #' @return Converted tree string or phylo-class object
 #' @details The function also automatically recognizes a newick string, in which case it converts in the opposite direction to a tnt-readable space-separated notation. in this case, return.phylo is automatically switched to FALSE.
 #' @export tnt2nwk
 #' @importFrom ape read.tree
 
-tnt2nwk<-function(treestring,return.phylo=TRUE,sep.chars=NULL, replacewith=NULL,v=FALSE,...){
+tnt2nwk<-function(treestring,return.phylo=TRUE,sep.chars=NULL, replacewith=NULL,v=FALSE,skip=0,...){
 
 if( is.character(treestring) && file.exists(treestring) ){ readChar(treestring,nchars=file.info(treestring)$size)->treestring
 #readLines(treestring)->treestring #would read lines with individual trees separately
 if(v) print(treestring)
+}
+
+##preprocessing
+#fix line breaks
+treestring<-gsub("\r\n|\r","\n",treestring) #fix differing line break characters
+treestring<-gsub("\n\n|\n\n\n","\n",treestring) #remove double linebreaks
+
+
+#skip lines
+if(!is.null(skip) && is.numeric(skip)){
+strsplit(treestring,"\n")[[1]]->tt
+which(c(1:length(tt))>skip & tt!="")->keep
+message("skipping first ", skip, " line(s) of input treestring!")
+
+if(v) print(paste("BEFORE:",treestring))
+paste(tt[keep],collapse="\n")->treestring
+if(v) print(paste("AFTER:",treestring))
+
 }
 
 #check for balanced parentheses:
@@ -107,18 +126,20 @@ if(sum(treestring_chars == "(") < sum(treestring_chars == ")")) warning(paste("t
 if(return.phylo) warning("no valid parenthetical format, conversion to phylo class not possible")
 }
 
-grepl(",", treestring)->is.newick ##is the origin a newick string?
 
-treestring<-gsub("\r","\n",treestring)
-
+##is input newick (or tnt?)
+grepl(",", treestring)->is.newick # determine: is the origin a newick string?
+if(v){message("cleaned treestring used downstream:")
+print(treestring)}
 
 ## detect and convert
-if( is.newick ){ ##newick to tnt
+	if( is.newick ){ ##newick to tnt
+if(v) message("converting from newick format")
 
-if( is.null(sep.chars) && is.null(replacewith) ){#alter default settings if target is tnt
+if( is.null(sep.chars) && is.null(replacewith) ){#get default settings if target is tnt
 sep.chars<-c(",")
 replacewith<-" "
-if(return.phylo & v) message("origin is newick and target is tnt format, deactivating return.phylo")
+if(return.phylo & v) message("deactivating return.phylo")
 return.phylo<-FALSE
 }
 
@@ -127,7 +148,8 @@ out<-treestring
 for(i in sep.chars) out<-gsub(i,replacewith,out,...)
 out<-gsub("\\)\\(","\\) \\(",out)
 
-}else{##tnt to newick
+	}else{##tnt to newick
+if(v) message("converting from tnt format")
 
 if(is.null(sep.chars)) sep.chars<-c(" ")
 if(is.null(replacewith)) replacewith<-","
@@ -137,10 +159,9 @@ out<-gsub("\\)\\(","\\),\\(",out)
 
 out<-gsub("\\*\n",";\n",out)
 out<-gsub("\\*\r\n",";\r\n",out)
-
 out<-gsub("proc-;","",out)
 
-}
+	}
 
 #status messages
 if(v) print(replacewith)
@@ -148,7 +169,7 @@ if(v) print(sep.chars)
 if(v) message("para_balanced = ",para_balanced)
 if(v) message("return.phylo = ",return.phylo)
 
-##clean up doubles
+##clean up double characters from string
 while(grepl(",,",out)) out<-gsub(",,",",",out)
 while(grepl("  ",out)) out<-gsub("  "," ",out)
 while(grepl(",\\)",out)) out<-gsub(",\\)","\\)",out)
@@ -164,14 +185,14 @@ return(out)
 #' @param charmatr character matrix as matrix or file name
 #' @param return.phylo Logical indicating whether to return phylogeny or parenthetical string
 #' @param force.newick Logical indicating whether to force character-output to conform to newick format, otherwise it is returned in original format
-
+#' @param skip numeric value giving number of lines to skip at beginning of tree file to be converted (applied before tnt2nwk())
 #' @param v verbosity setting
 #' @param outfile output file to write converted trees to
 #' @return Tree with replacements based on order of taxa in tnt character matrix
 #' @export treenum
 #' @importFrom TreeTools ReadTntCharacters
 #' @importFrom ape read.tree
-treenum<-function(treestring, charmatr, return.phylo=FALSE, force.newick=TRUE, v=TRUE, outfile=NULL,...){
+treenum<-function(treestring, charmatr, return.phylo=FALSE, force.newick=TRUE, v=TRUE, outfile=NULL,skip=0,...){
 
 is_numeric_like<-function(x){
 as.numeric(x)->x_
@@ -187,8 +208,8 @@ for(j in 1:length(values)){if(values[j]%in%x) x[x==values[j]]<-replacements[j]}
 return(x)
 }
 
-if( is.character(treestring) && file.exists(treestring) ) readChar(treestring,nchars=file.info(treestring)$size)->treestring
-
+if( is.character(treestring) && file.exists(treestring) ){ readChar(treestring,nchars=file.info(treestring)$size)->treestring
+}
 if( is.character(charmatr) && length(charmatr)==1 && file.exists(charmatr) ) TreeTools::ReadTntCharacters(charmatr)->charmatr
 
 #make equivalence table
@@ -206,15 +227,35 @@ original_is_newick<-FALSE
 gsub("\n","",treestring)->treestring
 #if(v) print(treestring)
 
+
+##borrowed from tnt2nwk to fix interference from skipped lines
+treestring<-gsub("\r\n|\r","\n",treestring) #fix differing line break characters
+treestring<-gsub("\n\n|\n\n\n","\n",treestring) #remove double linebreaks
+
+if(!is.null(skip) && is.numeric(skip)){ #skip first n lines
+strsplit(treestring,"\n")[[1]]->tt
+which(c(1:length(tt))>skip & tt!="")->keep
+message("skipping first ", skip, " line(s) of input treestring!")
+
+if(v) print(paste("BEFORE:",treestring))
+paste(tt[keep],collapse="\n")->treestring
+if(v) print(paste("AFTER:",treestring))
+}
+
+
 if(grepl(",",treestring) & grepl(";",treestring)) original_is_newick<-TRUE else original_is_newick<-FALSE #test if valid newick string seems to be present
+if(v) message(original_is_newick)
 
-if(original_is_newick) tree0 <- ape::read.tree(text=treestring) else tree0 <- tnt2nwk(treestring,return.phylo=TRUE)
+if(!original_is_newick) treestring<-tnt2nwk(treestring,return.phylo=FALSE,skip=0,v=TRUE)
 
+tree0 <- ape::read.tree(text=treestring)
 }
 
 #diagnostics
 if(v & original_is_newick) message("original is newick, using ape::read.tree()") else if(v) message("original is not newick, using tnt2nwk converter")
+
 if(v) message("class of original is ", class(treestring), " and class of read tree is ", class(tree0), " with length ", length(tree0))
+
 if(!inherits(tree0,"phylo") & !inherits(tree0,"multiPhylo")) warning("read tree(s) not in correct phylo or multiPhylo class")
 
 
@@ -240,7 +281,7 @@ if(v) message("converting named phylogeny to numbered phylogeny")
 
 phylo2nwk(tree0)->tree_nwk ##
 
-if(!original_is_newick & !force.newick) tnt2nwk(tree_nwk,return.phylo=FALSE)->tree1 else tree_nwk->tree1
+if(!original_is_newick & !force.newick) tnt2nwk(tree_nwk, return.phylo=FALSE)->tree1 else tree_nwk->tree1
 
 if(!is.null(outfile) && is.character(outfile)) write(tree1, file=outfile[1])
 

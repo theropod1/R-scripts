@@ -163,10 +163,19 @@ if(root.edge!=FALSE & is.numeric(root.edge)) if(horiz) arrows(x[root]-root.edge,
 #' find all descendants of a numbered node
 #' @param node node number in tree
 #' @param tree a phylo-class object
-#' @param tree indices Logical indicating whether to return indices Default TRUE, otherwise tip.labels are returned
+#' @param indices Logical indicating whether to return indices Default TRUE, otherwise tip.labels are returned
+#' @param v verbosity setting
 #' @return the indices or tip.labels of all descendants of the specified node
 #' @export descendants
-descendants <- function(node,tree,indices=TRUE) { #find indices of all descendants of a node
+descendants <- function(node,tree,indices=TRUE,v=FALSE) { #find indices of all descendants of a node
+
+if("def_type"%in%names(attributes(node))){
+if(attr(node,"def_type")=="edge"){
+if(v) message("detected edge ", node, " looked up distal node ", tree$edge[node,2])
+tree$edge[node,2]->node
+}
+}
+
     if (node <= length(tree$tip.label)){ out<-as.integer(node)
     }else{
     ape::extract.clade(tree, node)$tip.label |> match(tree$tip.label)->out

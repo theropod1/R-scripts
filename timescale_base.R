@@ -476,13 +476,15 @@ return(blocktab)
 #' @param label_top logical; plot labels after all polygons are plotted to keep them on top at all times? (default=FALSE)
 #' @param alpha_fill alpha channel value to be applied to fill colors
 #' @param block_IDs Should repeated, disjunct occurrences of blocks of identical factor levels be treated and plotted as separate intervals?
-#' @param ... additional parameters to pass on to plot and polygon
+#' @param abbr logical or numeric vector of character lengths names, can be vector with entry for each level
+#' @param cex text size, can be vector with entry for each level
+#' @param ... additional parameters to pass on to plot, polygon and text
 #' @return nothing, but adds the plotted time scale to the current plotting device
 #' @export plot.geotimescale
 #' @method plot.geotimescale
 #' @importFrom paleoDiv add.alpha
 #' @examples
-plot.geotimescale<-function(x, time.convert=identity, fromto=NULL, levels=c(1:4), horiz=FALSE, v=FALSE, rotate=NULL, widths=NULL, width_adjust=3, text_range=range(x$bottom), add=NULL, stratifill=TRUE, label_top=FALSE,alpha_fill=1,block_IDs=FALSE,...){
+plot.geotimescale<-function(x, time.convert=identity, fromto=NULL, levels=c(1:4), horiz=FALSE, v=FALSE, rotate=NULL, widths=NULL, width_adjust=3, text_range=range(x$bottom), add=NULL, stratifill=TRUE, label_top=FALSE,alpha_fill=1,block_IDs=FALSE,abbr=NULL,cex=0.5,...){
 list(...)->plot_args
 
 between<-function(x,between) x<=max(between) & x>=min(between)
@@ -619,6 +621,24 @@ maxes[order(maxes)]->maxes
 
 names(maxes)->nam
 
+##names
+nam_<-nam
+if(!is.null(abbr)){ #abbreviate names
+if(length(abbr)==1 && abbr==TRUE) abbreviate(nam_)->nam_
+if(length(abbr)==1 && is.numeric(abbr)) abbreviate(nam_,minlength=abbr)->nam_
+
+if(length(abbr)>1 && length(abbr)>=length(levels) && abbr[i_]==TRUE) abbreviate(nam_)->nam_
+if(length(abbr)>1 && length(abbr)>=length(levels) && is.numeric(abbr[i_])) abbreviate(nam_,minlength=abbr[i_])->nam_
+}
+
+##cex
+if(!is.null(cex) && is.numeric(cex)){ #set text size
+tcex<-cex
+if(length(cex)>1 && length(cex)>=length(levels)) tcex<-cex[i_]
+
+}else{tcex<-par("cex")}
+if(is.na(tcex)) tcex<-par("cex")
+
 if(block_IDs){ #if disjunct intervals should be allowed, look up proper names based on block ids
 for(p in 1:length(nam)) nam[p] <- c(x[x_blockids_i==nam[p],i])[1]
 }
@@ -661,7 +681,7 @@ do.call(polygon, plot_args2)
 }
 
 if(!is.null(text_range) && length(text_range>1)){
-if(!label_top && between(mean(c(maxes[j], mins[j], mins[j], maxes[j])),text_range)) text(x=texthor,y=textvert, nam[j], srt=rotate[i_], ... )
+if(!label_top && between(mean(c(maxes[j], mins[j], mins[j], maxes[j])),text_range)) text(x=texthor,y=textvert, nam_[j], srt=rotate[i_], cex=tcex,...)
 }
 }#end loop through intervals 1 (polygons)
 
@@ -683,7 +703,7 @@ textvert<-mean(c(maxes[j], mins[j], mins[j], maxes[j]))
 }
 
 
-if(between(mean(c(maxes[j], mins[j], mins[j], maxes[j])),text_range)) text(x=texthor,y=textvert, nam[j], srt=rotate[i_], ... )
+if(between(mean(c(maxes[j], mins[j], mins[j], maxes[j])),text_range)) text(x=texthor,y=textvert, nam_[j], srt=rotate[i_], cex=tcex,...)
 }#end loop through intervals 2 (labels)
 }
 
