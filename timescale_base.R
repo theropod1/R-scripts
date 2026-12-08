@@ -142,9 +142,11 @@ return(y)
 #' @param occ occurrence dataframe (e.g. from paleoDiv::pdb())
 #' @param strat timescale to use for time-binning, e.g. phanerozoic (see below)
 #' @param v verbosity setting (if TRUE, a list of all stages with their corresponding number is printed)
+#' @param def_level level of stratigraphic table to use for binning, default 4 (stages)
+#' @param na.rm remove NA values from bin
 #' @ret what to return, can be "occurrences" for an occurrence dataset with additional columns for mean_ma (mean age), stg (stage, not necessarily international chronostratigraphy) and stg_n (numbered stage)
 
-divDyn_bin<-function(occ=NULL,strat=NULL,agecols=c("lag","eag"),v=TRUE,def_level=4,ret="occurrences"){
+divDyn_bin<-function(occ=NULL,strat=NULL,agecols=c("lag","eag"),v=TRUE,def_level=4,ret="occurrences", na.rm=TRUE){
 match.arg(ret,c("stratigraphy","timescale","occurrences"))->ret
 
 if(is.null(strat) & exists("phanerozoic")) strat<-phanerozoic
@@ -157,6 +159,11 @@ if(!is.null(occ)){
 rowMeans(occ[,agecols])->occ$mean_ma
 timebin(occ$mean_ma,strat,def_level=def_level)->occ$stg
 occ$stg_n<-STG_N[occ$stg]
+
+if(any(is.na(occ$stg_n))){
+warning(paste0(sum(is.na(occ$stg_n))," NAs detected in time bin variable"))
+if(na.rm==TRUE) occ<-occ[!is.na(occ$stg_n),]
+}
 
 if(v) print(STG_N)
 if(ret=="occurrences") return(occ) else return(strat)}else{return(strat)}
@@ -336,7 +343,7 @@ if(ret=="coverage") dd[[I]][,stat]<-U
 #if(drop.insufficient && exists("Usmallerq") && is.logical(Usmallerq)) dd[[I]][intersect(which(Usmallerq),which(!is.na(dd[[I]][[stat]]))),stat]<-NA 
 if(drop.insufficient && exists("U") && is.numeric(U)) dd[[I]][U<FUN.args$q,stat]<-NA ##drop values with insufficient coverage to NA, if desired
 
-if(v){#status message about coverage
+if(v && exists("U")){#status message about coverage
 message("coverage for ",I)
 print(U)
 if("q" %in%names(FUN.args) & is.numeric(U)){ message("below q? (", FUN.args$q,")")
@@ -350,8 +357,13 @@ rownames(dd[[I]])<-dd[[I]]$stg_n
 if(min(dd[[I]]$stg_n,na.rm=TRUE)<ustg) min(dd[[I]]$stg_n,na.rm=TRUE)->ustg
 if(max(dd[[I]]$stg_n,na.rm=TRUE)>lstg) max(dd[[I]]$stg_n,na.rm=TRUE)->lstg
 
-}else{FALSE->dd[[I]]}
-}else{FALSE->dd[[I]]}
+}else{FALSE->dd[[I]]
+warning(I,": No valid results dataframe found")
+if(exists("d")) print(d)}
+}else{FALSE->dd[[I]]
+
+warning(paste0(I,":n of bins (",length(unique(occ[[I]]$stg_n)),") is less than minbin (",minbin,")"))
+if(exists("d")) print(d)}
 }
 if(unify_length){lstg<-max(strat$stg_n)
 ustg<-min(strat$stg_n)
