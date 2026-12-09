@@ -342,7 +342,7 @@ if(v) message("concatenation of column ",stat, " as results_summarized")
 raw2<-TRUE
 #pull out the relevant stat into one single table
 d$results_summarized <- as.data.frame(do.call(cbind, lapply(d$results, `[[`, stat)))
-d$results[[1]]$stg_n->binning_var->row.names(d$results_summarized)
+d$results[[1]]$stg_n->binning_var->rownames(d$results_summarized)
 d$results_summarized->d
 
 apply(X=d, MARGIN=1, FUN=mean, na.rm=T)->d_ #save arithmetic mean values
@@ -428,7 +428,7 @@ if(v) message("bins from ", lstg, " to ", ustg)
 
     data.frame(x=NA,stg_n=seq(ustg,lstg,1),xmax=NA,xmin=NA)->dd_
 
-    row.names(d_)<-d_$stg_n
+    rownames(dd_)<-dd_$stg_n
 
         for(i in dd_$stg_n){##concatenate list contents in dd into a single data.frame dd_
     which(strat$stg_n==i)->strat_index
@@ -438,7 +438,7 @@ if(v) message("bins from ", lstg, " to ", ustg)
         }
 
 for(i in names(dd)){ ##write named columns in dd_ for each taxon found in dd
-if(!is.logical(dd[[i]]) && (is.data.frame(dd[[i]]) | is.matrix(dd[[i]])) && ) dd[[i]][dd_$stg_n,2]->dd_[i] #only save values from data.frames
+if(!is.logical(dd[[i]]) && (is.data.frame(dd[[i]]) | is.matrix(dd[[i]])) && all(c("stg_n",stat) %in% colnames(dd[[i]]))) dd[[i]][dd_$stg_n,2]->dd_[i] #only save values from data.frames
 }
 
 if(!is.na(na)) for(i in 3:ncol(dd_)){#fill na values for plotting
