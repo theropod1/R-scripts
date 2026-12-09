@@ -223,23 +223,29 @@ return(coverage)
 #' @param tax name of taxon column in each table in occ. Elements of occ that are not data.frames or matrices do not contain this and the agecols columns are automatically skipped.
 #' @param def_level stratigraphic level to use for binning occurrences, defaults to 4 (for stages in phanerozoic)
 #' @param minbin minimum number of time bins to run function, defaults to 3 (required for divDyn::divDyn)
-#' @param stat statistic to retain from divDyn function, defauls to "divRT" for range-through diversity
-#' @param unify_length logical indicating whether to return rows for all intervals in stat (if TRUE, default) or to crop of bottom stages if no taxon has non-NA return values in them
-#' @param FUN function to apply to each time-binned occurrence table in occ. Defauls to divDyn::divDyn, but can also be divDyn::subsample to perform a subsampling analysis on each dataset. Additional parameters
+#' @param stat statistic to retain from divDyn function, defaults to "divRT" for range-through diversity, can also be e.g. "divSIB" for sample in bin diversity   
+#' @param unify_length logical indicating whether to return rows for all intervals in stat (if TRUE, the default) or to crop of bottom stages if no taxon has non-NA return values in them
+#' @param FUN1 function to apply to each time-binned occurrence table in occ. Defaults to divDyn::divDyn, but can also be divDyn::subsample to perform a subsampling analysis on each dataset.
 #' @param v verbosity setting
-#' @param drop.insufficient Relevant when using shareholder quorum subsampling; Logical indicating whether to calculate good’s U as an indicator of coverage for each taxon and bin and set all entries in the results where U is lower than the chosen quorum (q parameter in ...) to NA
-#' @param ret character string giving setting for what to return; can be "diversity" (default, returns resulting diversity table), "occurrences" (returns occ with time-binned entries) or "timescale" (returns stratigraphic table used
+#' @param drop.insufficient Relevant when using shareholder quorum subsampling; Logical indicating whether to calculate good’s U as an indicator of coverage for each taxon and bin and set all entries in the results where U is lower than the chosen quorum (q parameter in ...) to NA. Note that this does not erase the effect of failed bins on divRT effects in sufficiently covered bins above or below then; in these cases, "divSIB" may be preferable if failed bins affect non-failed ones in an excessive manner.
+#' @param ret character string giving setting for what to return; can be "diversity" (default, returns resulting diversity table), "occurrences" (returns occ with time-binned entries), "coverage" (returns coverage for each bin and taxon), or "timescale" (returns stratigraphic table used)
+#' @param raw logical indicating whether to condense results into table or return raw output of FUN call in a list() (only applies if ret is "coverage" or "diversity"). Can be used in conjunction with output="list" or FUN=NULL to return raw subsampled datasets or raw divDyn tables before summarizing
 #' @param na value to substitute for NA values
 #' @param fill.na method for substituting NA values. if "bounding" (default) only NA values above and below the range of non-NA values are filled, otherwise all values are filled.
 #' @param strict be strict (require data.frame to conform to pdb format with occurrence_type column containing occ
 #' @param ... additional parameters to pass on to FUN
-#' @return a data.frame containing as its first column "x" the mean age of each bin, followed by the bin number, and the diversity estimates based on the chosen parameter as returned by FUN
+#' @return Output depends on the values of FUN1, ret, raw and whether or not any additional parameters are passed on to FUN1. If ret is "occurrences" or "binned_occurrences", occ is returned with an additional collumn named "stg_n" added to each occurrence table. If ret is "timescale" or "stratigraphy", the stratigraphic table with bin numbers added is returned. Otherwise, if ret is "diversity", the output can vary depending on additional settings. Under the standard settings, it is a data.frame containing as its first column "x" the mean age of each bin, followed by the bin number and maximum and minimum ages of each bin, and the diversity estimates drawn on the chosen parameter as returned by FUN1. If the output option is supplied to FUN1 and FUN1 is subsample(), then specifying output="list" results in a list of divDyn data.frames for all iterations of subsample. If raw==FALSE, apply_divDyn will attempt to simplify this into a list containing one data.frame per taxon, with the quantiles (confidence level chosen via level), mean and median as well as coverage for each bin. If raw==TRUE, then the output of FUN1 for each occurrence dataset is directly copied into a list() object and that object becomes the output. Specifying FUN=NULL, for example, will return a list with all the raw subsampled datasets.
 #' @export apply_divDyn
 
-apply_divDyn<-function(occ,subset_occ=NULL, strat=NULL, blocky=FALSE, agecols=c("lag","eag"), tax="tna", def_level=4, minbin=3, stat="divRT", FUN=divDyn::divDyn, v=FALSE, na=NA, unify_length=TRUE, fill.na="bounding",strict=FALSE,ret="diversity", drop.insufficient=FALSE, ...){
-
+apply_divDyn<-function(occ,subset_occ=NULL, strat=NULL, blocky=FALSE, agecols=c("lag","eag"), tax="tna", def_level=4, minbin=3, stat="divRT", FUN1=divDyn::subsample, v=FALSE, na=NA, unify_length=TRUE, fill.na="bounding",strict=FALSE,ret="diversity", drop.insufficient=FALSE, raw=FALSE,level=0.9,...){
+raw2<-FALSE #set variable that determines output if confidence bands are returned through output="list" and raw=FALSE
 match.arg(ret,c("diversity","occurrences","binned_occurrences","timescale","stratigraphy","coverage"))->ret #determine what to return
-list(...)->FUN.args
+list(...)->FUN1.args
+
+#set confidence level for CIs
+if(level>1 | level<0) level<-0.9
+level<-c(0+(1-level)/2,0.5,1-(1-level)/2)
+
 
 if(is.null(strat) & exists("phanerozoic")) strat<-phanerozoic
 if(is.null(strat) & !exists("phanerozoic")) strat<-c(4600,-10)
@@ -271,34 +277,33 @@ if(is.null(subset_occ)) Nocc->subset_occ
 if(inherits(subset_occ,"phylo")) subset_occ$tip.label->subset_occ
 
 
-for(i in 1:length(Nocc)){#go over entries in occ, determine if they are occurrence tables and within the desired subset, save to occ_index
+    for(i in 1:length(Nocc)){#go over entries in occ, determine if they are occurrence tables and within the desired subset, save to occ_index
+    (is.data.frame(occ[[i]]) | is.matrix(occ[[i]])) && all(c(tax,agecols)%in%colnames(occ[[i]])) && Nocc[i]%in%subset_occ -> occ_index[i]
+    if(strict==TRUE && occ_index[i] && "record_type"%in%colnames(occ[[i]]) && occ[[i]][1,"record_type"]!="occ") occ_index[i]<-FALSE
 
-(is.data.frame(occ[[i]]) | is.matrix(occ[[i]])) && all(c(tax,agecols)%in%colnames(occ[[i]])) && Nocc[i]%in%subset_occ -> occ_index[i]
-if(strict==TRUE && occ_index[i] && "record_type"%in%colnames(occ[[i]]) && occ[[i]][1,"record_type"]!="occ") occ_index[i]<-FALSE
+    if(v){
+    message(i)
+    message(Nocc[i])
+    message(nrow(occ[[i]])," rows")
+    message("is.data.frame: ", is.data.frame(occ[[i]]))
+    message("is.matrix: ", is.matrix(occ[[i]]))
+    message( paste(c(tax,agecols),collapse=", ")," in colnames: ", all(c(tax,agecols)%in%colnames(occ[[i]])))
+    message("in subset: ",Nocc[i]%in%subset_occ)
+    message("usable dataframe found? ",occ_index[i])
+    }
 
-if(v){
-message(i)
-message(Nocc[i])
-message(nrow(occ[[i]])," rows")
-message("is.data.frame: ", is.data.frame(occ[[i]]))
-message("is.matrix: ", is.matrix(occ[[i]]))
-message( paste(c(tax,agecols),collapse=", ")," in colnames: ", all(c(tax,agecols)%in%colnames(occ[[i]])))
-message("in subset: ",Nocc[i]%in%subset_occ)
-message("usable dataframe found? ",occ_index[i])
-}
-
-}
-if(v) message("selected dataframes: ", paste(Nocc[occ_index],collapse=", "))
+    }
+    if(v) message("selected dataframes: ", paste(Nocc[occ_index],collapse=", "))
 
 
-for(i in 1:sum(occ_index)){#time-bin all relevant dataframes
+for(i in 1:sum(occ_index)){##time-bin all relevant dataframes
 Nocc[occ_index][i]->I
 occ[[I]]<-divDyn_bin(occ[[I]],strat,def_level=def_level,agecols=agecols,v=FALSE,ret="occ")
 if(ret%in%c("occurrences","binned_occurrences","timescale","stratigraphy")) message(I," stg_n length: ",length(unique(occ[[I]]$stg_n)))
 }
 
 
-if(!(ret%in%c("occurrences","binned_occurrences","timescale","stratigraphy"))){##run these computationally intensive steps only if diversity should actually be returned
+if(!(ret%in%c("occurrences","binned_occurrences","timescale","stratigraphy"))){##only run these computationally intensive steps if diversity or coverage should actually be returned
 #build divdyn matrix
 list()->dd
 
@@ -306,47 +311,93 @@ list()->dd
 ustg<-1
 lstg<-1
 
-for(i in 1:sum(occ_index)){
+for(i in 1:sum(occ_index)){##main taxon - diversity loop I
 Nocc[occ_index][i]->I
-#occ[[I]]<-divDyn_bin(occ[[I]],strat,def_level=def_level,agecols=agecols,v=FALSE,ret="occ")
 message(I," stg_n length: ",length(unique(occ[[I]]$stg_n)))
 
 if(length(unique(occ[[I]]$stg_n))>=minbin){
 
-##apply FUN
-d <-tryCatch({FUN(x=occ[[I]], bin="stg_n", tax=tax,...)}, error=function(e){return(paste("error:", e$message))},
+##apply FUN1
+d <-tryCatch({FUN1(x=occ[[I]], bin="stg_n", tax=tax,...)}, error=function(e){return(paste("error:", e$message))},
 warning=function(w){return(paste("warning:", w$message))
 }) #, coll="collection_no"
 
-if(drop.insufficient==TRUE){ U <-tryCatch({goodsU(occ[[I]],bins="stg_n",allbins=strat$stg_n)}, error=function(e){return(paste("error:", e$message))},
-warning=function(w){return(paste("warning:", w$message))
-})
+U <- goodsU(occ[[I]], bins="stg_n", allbins=sort(unique(strat$stg_n)), tax=tax) ##get coverage for each bin of taxon I
 
-if("q" %in%names(FUN.args) & is.numeric(U)){
-U<FUN.args$q->Usmallerq
+if(drop.insufficient==TRUE){
+if("q" %in%names(FUN1.args) & is.numeric(U)){
+U<=FUN1.args$q->Usmallerq
 }else{drop.insufficient<-FALSE
-warning("comparison of goods U and quorum failed, proceeding without post hoc check of coverage")}
+warning("comparison of goods U and quorum failed, proceeding without post hoc check of coverage")}}
+
+##extract data if successful
+if(is.list(d) & !is.data.frame(d) & !is.matrix(d)){## list() object returned as d
+
+if("output"%in%names(FUN1.args) && FUN1.args$output=="list" &&"results"%in%names(d)){
+if(v) message(I,": detected divDyn tables with dimensions:")
+if(v) print(unique(unlist(lapply(d$results,FUN=dim))))
+
+if(!raw){
+if(v) message("concatenation of column ",stat, " as results_summarized")
+raw2<-TRUE
+#pull out the relevant stat into one single table
+d$results_summarized <- as.data.frame(do.call(cbind, lapply(d$results, `[[`, stat)))
+d$results[[1]]$stg_n->binning_var->row.names(d$results_summarized)
+d$results_summarized->d
+
+apply(X=d, MARGIN=1, FUN=mean, na.rm=T)->d_ #save arithmetic mean values
+as.data.frame(t(apply(X=d, MARGIN=1, FUN=quantile, na.rm=T, probs=level)))->d #save quantiles at selected confidence level
+
+colnames(d)<-paste0(c("lower","median","upper"),level)
+d$mean<-d_[rownames(d)] #write mean into same table
+
+if(drop.insufficient && exists("U") && is.numeric(U)){ 
+##drop all values in bins with insufficient coverage to NA, if desired
+d_old<-d
+d[U[binning_var]<FUN1.args$q,]<-NA
+if(v){
+message("d before and after dropping insufficiently covered bins")
+print(cbind(d_old,d,U[binning_var]))
+}
+}
+
+#construct dataframe with abs. ages from strat
+data.frame(x=NA, stg_n=seq(min(strat$stg_n),max(strat$stg_n),1), xmax=NA, xmin=NA, mean=NA, median=NA, lower=NA, upper=NA)->d_
+rownames(d_)<-d_$stg_n
+
+for(l in d_$stg_n){##concatenate list contents in d into data.frame d_
+which(strat$stg_n==l)->strat_index
+mean(c(max(strat$bottom[strat_index],na.rm=TRUE),min(strat$top[strat_index],na.rm=TRUE)))->d_$x[d_$stg_n==l]
+max(strat$bottom[strat_index],na.rm=TRUE)->d_$xmax[d_$stg_n==l]
+min(strat$top[strat_index],na.rm=TRUE)->d_$xmin[d_$stg_n==l]
+d_[,"lower"]<-d[which(binning_var==l),1]
+}
+d_[binning_var,"lower"]<-d[,1]
+d_[binning_var,"median"]<-d[,2]
+d_[binning_var,"upper"]<-d[,3]
+d_[binning_var,"mean"]<-d[,"mean"]
+d_$coverage<-U[d_$stg_n]
+attr(d_,"quantile_level")<-level
+d<-d_
+}
+
 
 }
 
-#if(v | !is.data.frame(d) && !is.matrix(d) && is.character(d) ) print(d)
+d->dd[[I]] #save for output
 
-#extract data if successful
-if(is.data.frame(d) | is.matrix(d)){
+}else if((is.data.frame(d) | is.matrix(d))){ ## data.frame returned as d
 if(v) message(nrow(d))
 dd[[I]]<-d[,c("stg_n",stat)]
 
 if(drop.insufficient && exists("U") && is.numeric(U)) U<-U[dd[[I]]$stg_n] ##drop values with insufficient coverage to NA, if desired
+if(ret=="coverage") dd[[I]][,stat]<-U[dd[[I]]$stg_n]
 
-if(ret=="coverage") dd[[I]][,stat]<-U
-
-#if(drop.insufficient && exists("Usmallerq") && is.logical(Usmallerq)) dd[[I]][intersect(which(Usmallerq),which(!is.na(dd[[I]][[stat]]))),stat]<-NA 
-if(drop.insufficient && exists("U") && is.numeric(U)) dd[[I]][U<FUN.args$q,stat]<-NA ##drop values with insufficient coverage to NA, if desired
-
+if(drop.insufficient && exists("U") && is.numeric(U)) dd[[I]][U<FUN1.args$q,stat]<-NA ##drop values with insufficient coverage to NA, if desired
 if(v && exists("U")){#status message about coverage
 message("coverage for ",I)
 print(U)
-if("q" %in%names(FUN.args) & is.numeric(U)){ message("below q? (", FUN.args$q,")")
+if("q" %in%names(FUN1.args) & is.numeric(U)){ message("below q? (", FUN1.args$q,")")
 print(Usmallerq)
 message("bins ", paste(which(Usmallerq),collapse=","), " did not meet quorum and will be set to NA")
 }
@@ -358,49 +409,55 @@ if(min(dd[[I]]$stg_n,na.rm=TRUE)<ustg) min(dd[[I]]$stg_n,na.rm=TRUE)->ustg
 if(max(dd[[I]]$stg_n,na.rm=TRUE)>lstg) max(dd[[I]]$stg_n,na.rm=TRUE)->lstg
 
 }else{FALSE->dd[[I]]
-warning(I,": No valid results dataframe found")
+warning(I,": No valid results dataframe or list found")
 if(exists("d")) print(d)}
-}else{FALSE->dd[[I]]
 
+}else{#if minimum bin number not reached
+FALSE->dd[[I]]
 warning(paste0(I,":n of bins (",length(unique(occ[[I]]$stg_n)),") is less than minbin (",minbin,")"))
 if(exists("d")) print(d)}
-}
-if(unify_length){lstg<-max(strat$stg_n)
+}##main taxon - diversity loop
+
+if(unify_length){
+lstg<-max(strat$stg_n)
 ustg<-min(strat$stg_n)
 }
 if(v) message("bins from ", lstg, " to ", ustg)
 
-data.frame(x=NA,stg_n=seq(ustg,lstg,1),xmax=NA,xmin=NA)->dd_
-for(i in dd_$stg_n){##concatenate list contents in dd into data.frame dd_
-which(strat$stg_n==i)->strat_index
-mean(c(max(strat$bottom[strat_index],na.rm=TRUE),min(strat$top[strat_index],na.rm=TRUE)))->dd_$x[dd_$stg_n==i]
-max(strat$bottom[strat_index],na.rm=TRUE)->dd_$xmax[dd_$stg_n==i]
-min(strat$top[strat_index],na.rm=TRUE)->dd_$xmin[dd_$stg_n==i]
+    if(raw==FALSE && raw2==FALSE){ ## if neither raw is true, format diversity stat based on data.frame in a single table
+
+    data.frame(x=NA,stg_n=seq(ustg,lstg,1),xmax=NA,xmin=NA)->dd_
+
+    row.names(d_)<-d_$stg_n
+
+        for(i in dd_$stg_n){##concatenate list contents in dd into a single data.frame dd_
+    which(strat$stg_n==i)->strat_index
+    mean(c(max(strat$bottom[strat_index],na.rm=TRUE),min(strat$top[strat_index],na.rm=TRUE)))->dd_$x[dd_$stg_n==i]
+    max(strat$bottom[strat_index],na.rm=TRUE)->dd_$xmax[dd_$stg_n==i]
+    min(strat$top[strat_index],na.rm=TRUE)->dd_$xmin[dd_$stg_n==i]
+        }
+
+for(i in names(dd)){ ##write named columns in dd_ for each taxon found in dd
+if(!is.logical(dd[[i]]) && (is.data.frame(dd[[i]]) | is.matrix(dd[[i]])) && ) dd[[i]][dd_$stg_n,2]->dd_[i] #only save values from data.frames
 }
 
-for(i in names(dd)){
-if(!is.logical(dd[[i]])) dd[[i]][dd_$stg_n,2]->dd_[i]
-}
-
-if(!is.na(na)) for(i in 3:ncol(dd_)){
+if(!is.na(na)) for(i in 3:ncol(dd_)){#fill na values for plotting
 dd_$stg_n[which(!is.na(dd_[,i]))] -> NotNA
-
 if(fill.na=="bounding") which(dd_$stg_n<min(NotNA,na.rm=TRUE) | dd_$stg_n>max(NotNA,na.rm=TRUE) ) -> fillNA else which(is.na(dd_[,i])) -> fillNA
-
 message("filling entries ", paste(fillNA,collapse=", ")," with ", na,"s")
-dd_[fillNA,i]<-na
-
+dd_[fillNA,i]<-nad
 }
 
-if(dd_[1,1]==0){ #make sure to drop first bin if centered on 0
+if(dd_[1,1]==0){ #drop first bin if centered on 0
 if(v) message("first bin is centered on 0 and is therefore dropped")
-dd_<-dd_[-1,]
+dd_<-dd_[-1,]}
+
+if(blocky) blockdiv(dd_)->dd_ #make "blocky" dataframe with each diversity value repeated at top and bottom of bin for plotting convenience
+}
 }
 
-if(blocky) blockdiv(dd_)->dd_
-}
-
-if(ret%in%c("occurrences","binned_occurrences")) return(occ) else if(ret%in%c("stratigraphy","timescale")) return(strat) else return(dd_) 
+##return results
+if(ret%in%c("occurrences","binned_occurrences")){ return(occ) }else if(ret%in%c("stratigraphy","timescale")){ return(strat) }else if(raw==FALSE & raw2==FALSE){ return(dd_) }else{ return(dd)}
 }##
 
 
