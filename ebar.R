@@ -13,6 +13,7 @@
 #' @param alpha Opacity to use (for polygon only), defaults to 0.5
 #' @param col (fill) color to use for error bars (or polygon)
 #' @param border Border color to use (for polygon only)
+#' @param na.rm logical indicating whether to remove missing values in x, lower and upper before plotting
 #' @param ... Other named parameters to be passed on to arrows() or polygon()
 #' @details ebar is made to flexibly accept either a mean value and error margins (e.g. standard errors or deviations) to be added and subtracted from the mean, or a lower and upper absolute value, depending on the settings.
 #' @return Adds error bars of specified length or with specified lower and upper ends to the current plot.
@@ -24,7 +25,7 @@
 #' ebar(c(2,3,4,5,6,7), y=c(1,2,3,4,5,6), plusminus=0.3)
 
 
-ebar<-function(x, upper=NULL, lower=NULL, y=NULL, plusminus=NULL, vertical=TRUE,angle=90,code=3, alpha=0.5, col="black", border=NA,polygon=FALSE,...){
+ebar<-function(x, upper=NULL, lower=NULL, y=NULL, plusminus=NULL, vertical=TRUE,angle=90,code=3, alpha=0.5, col="black", border=NA, polygon=FALSE,na.rm=FALSE,...){
 #prep points
 if(is.data.frame(x)){#pull all values from first argument if possible
 
@@ -61,31 +62,29 @@ lower<-y-plusminus
 upper<-y+plusminus
 }
 
-if(polygon==TRUE){
+if(polygon==TRUE){#order along x for polygon plotting
 lower<-lower[order(x)]
 upper<-upper[order(x)]
 x<-x[order(x)]
 }
 
+data.frame(x=x,lower=lower, upper=upper)->df #make data.frame
+if(na.rm==TRUE) df[complete.cases(df),]->df
+
 if(vertical==TRUE){
 if(polygon==FALSE){
-arrows(x0=x, x1=x, y0=lower, y1=upper, angle=angle,code=code,col=col,...)
+arrows(x0=df$x, x1=df$x, y0=df$lower, y1=df$upper, angle=angle,code=code,col=col,...)
 }else{
-polygon(x=c(x,rev(x)), y=c(lower,rev(upper)), col=add.alpha(col, alpha), border=border,...)
-
+polygon(x=c(df$x,rev(df$x)), y=c(df$lower,rev(df$upper)), col=add.alpha(col, alpha), border=border,...)
 }
 
-}else{
-
+}else{#horiz
 if(polygon==FALSE){
-arrows(y0=x, y1=x, x0=lower, x1=upper, angle=angle,code=code,col=col,...)
+arrows(y0=df$x, y1=df$x, x0=df$lower, x1=df$upper, angle=angle, code=code, col=col,...)
 }else{
 
-polygon(y=c(x,rev(x)), x=c(lower,rev(upper)), col=add.alpha(col, alpha), border=border,...)
-
+polygon(y=c(df$x,rev(df$x)), x=c(df$lower,rev(df$upper)), col=add.alpha(col, alpha), border=border,...)
 }
 
-
 }
-
 }
